@@ -702,6 +702,7 @@
             const [newSymposiumName, setNewSymposiumName] = useState("");
             const [newSympAgendaBase64, setNewSympAgendaBase64] = useState("");
             const [newBrochureName, setNewBrochureName] = useState("");
+            const [zoomImage, setZoomImage] = useState(null); // 브로셔 앞뒷면 크게 보기 { src, label }
             // 브로셔 수령 사무소 = 탑스탠다드 주소록 이름 그대로 (automation/ship.js가 이 이름으로 주소록을 검색)
             const SHIP_OFFICES = ["본사(유진수)", "강남사무소 5층", "강릉사무소", "강북사무소", "강원사무소(강릉)", "강원사무소(원주)", "경기1사무소", "경기2사무소", "경남사무소", "경북1사무소", "경북2사무소", "부산1사무소", "서부사무소", "원주사무소", "인천사무소", "전남사무소", "전북사무소", "제주사무소", "중부사무소", "충남사무소", "충북사무소"];
             
@@ -1262,6 +1263,22 @@
             const handlePhotoUpload = (e) => {
                 const file = e.target.files[0];
                 if (file) compressImage(file, (base64) => setPhotoForm({...photoForm, photoBase64: base64}));
+            };
+
+            // 브로셔 품목 앞면/뒷면 사진 (side: 'frontImage' | 'backImage')
+            const handleBrochureSideUpload = (item, side) => (e) => {
+                const file = e.target.files[0];
+                e.target.value = "";
+                if (!file || !window.FB) return;
+                compressImage(file, async (base64) => {
+                    try { await window.FB.updateDoc(docRef('messages', item.id), { [side]: base64 }); toast("사진이 저장되었습니다.", "success"); }
+                    catch (err) { toast("사진 저장에 실패했습니다.", "error"); }
+                });
+            };
+            const removeBrochureSide = async (item, side) => {
+                if (!window.FB || !(await askConfirm(`"${item.title}" ${side === 'frontImage' ? '앞면' : '뒷면'} 사진을 삭제하시겠습니까?`))) return;
+                await window.FB.updateDoc(docRef('messages', item.id), { [side]: "" });
+                toast("삭제되었습니다.", "success");
             };
 
             const handleAgendaUpload = (e) => {
@@ -2095,6 +2112,23 @@
                                                                    placeholder="탑스탠다드 물품명 (예: 듀비에 당뇨수첩(32P))" aria-label={`${item.title} 탑스탠다드 물품명`}
                                                                    defaultValue={item.shipItemName || ""}
                                                                    onBlur={async e => { const v = e.target.value.trim(); if (v === (item.shipItemName || "")) return; await window.FB.updateDoc(docRef('messages', item.id), { shipItemName: v }); toast("물품명이 저장되었습니다.", "success"); }} />
+                                                            {/* 신청 화면에서 담당자가 보고 고르는 앞면/뒷면 사진 */}
+                                                            <div className="flex gap-2 pt-1">
+                                                                {[['frontImage','앞면'],['backImage','뒷면']].map(([side, lbl]) => (
+                                                                    <div key={side} className="relative w-20 h-20 shrink-0">
+                                                                        <label className="w-full h-full flex flex-col items-center justify-center bg-surface-2 border border-dashed border-line rounded-md cursor-pointer overflow-hidden hover:border-blue-500" aria-label={`${item.title} ${lbl} 사진 ${item[side] ? '변경' : '등록'}`}>
+                                                                            {item[side]
+                                                                                ? <img src={item[side]} alt={`${item.title} ${lbl}`} className="w-full h-full object-cover" />
+                                                                                : <><Icon name="plus" size={16} aria-hidden="true"/><span className="text-caption text-fg-subtle mt-0.5">{lbl}</span></>}
+                                                                            <input type="file" accept="image/*" className="hidden" onChange={handleBrochureSideUpload(item, side)} />
+                                                                        </label>
+                                                                        {item[side] && <>
+                                                                            <span className="absolute bottom-0 left-0 right-0 bg-slate-900/60 text-white text-[10px] text-center rounded-b-md pointer-events-none">{lbl}</span>
+                                                                            <button type="button" onClick={() => removeBrochureSide(item, side)} className="absolute -top-1.5 -right-1.5 bg-danger text-white p-1 rounded-full" aria-label={`${lbl} 사진 삭제`}><Icon name="close" size={10} aria-hidden="true"/></button>
+                                                                        </>}
+                                                                    </div>
+                                                                ))}
+                                                            </div>
                                                         </div>
                                                         <button onClick={async () => { if (await askConfirm(`"${item.title}" 항목을 삭제하시겠습니까? 되돌릴 수 없습니다.`)) { await window.FB.deleteDoc(docRef('messages', item.id)); toast("삭제되었습니다.", "success"); } }} className="tap-icon p-2 text-fg-subtle hover:text-danger" aria-label="삭제"><Icon name="trash" size={18} aria-hidden="true"/></button>
                                                     </div>
@@ -2515,6 +2549,22 @@
                                                         ))}
                                                     </select>
                                                 </Field>
+                                                {(() => {
+                                                    const sel = messages.find(m => m.category === "제품 브로슈어" && m.title === requestForm.brochureName);
+                                                    const sides = sel ? [['frontImage','앞면'],['backImage','뒷면']].filter(([k]) => sel[k]) : [];
+                                                    if (!sides.length) return null;
+                                                    return (
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            {sides.map(([k, lbl]) => (
+                                                                <button key={k} type="button" onClick={() => setZoomImage({ src: sel[k], label: `${sel.title} · ${lbl}` })}
+                                                                        className="block text-left bg-surface-2 border border-line rounded-md overflow-hidden hover:border-blue-500">
+                                                                    <img src={sel[k]} alt={`${sel.title} ${lbl}`} className="w-full h-40 object-contain bg-surface-2" />
+                                                                    <span className="block px-2 py-1 text-caption font-bold text-fg-muted text-center">{lbl} · 눌러서 크게 보기</span>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    );
+                                                })()}
 
                                                 <FormSection step="1" title="거래처 정보">
                                                     <div className="grid grid-cols-2 gap-3">
@@ -3058,6 +3108,19 @@
                             </div>
                         ))}
                     </div>
+
+                    {/* ===== 브로셔 앞뒷면 크게 보기 ===== */}
+                    {zoomImage && (
+                        <div className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-slate-900/85 p-4"
+                             role="dialog" aria-modal="true" aria-label={zoomImage.label}
+                             onClick={() => setZoomImage(null)}>
+                            <div className="w-full max-w-3xl flex justify-between items-center mb-2 text-white">
+                                <span className="text-label font-bold truncate">{zoomImage.label}</span>
+                                <button autoFocus onClick={() => setZoomImage(null)} className="tap-icon p-2" aria-label="닫기"><Icon name="close" size={22} aria-hidden="true"/></button>
+                            </div>
+                            <img src={zoomImage.src} alt={zoomImage.label} className="max-w-full max-h-[85vh] object-contain rounded-md bg-white" onClick={e => e.stopPropagation()} />
+                        </div>
+                    )}
 
                     {/* ===== 확인 모달 (window.confirm 대체) ===== */}
                     {confirmState && (
