@@ -660,9 +660,10 @@
         );
 
         // 타겟처 선택 사이트의 "브로셔 신청" 버튼: #brochures&emp=사번 → DM팀 · 그 사번으로 신청 화면을 바로 연다.
+        // 타겟 사이트 관리자는 사번 대신 ADMIN 번호가 온다 (기록용 이름일 뿐, 여기 PM 권한은 생기지 않음).
         // 사번이 없으면 평소처럼 로그인부터. 사번이 주소창에 남지 않게 읽은 뒤 지운다.
         const DEEP_LINK = (() => {
-            const m = location.hash.match(/^#brochures(?:&emp=(\d{6}))?$/);
+            const m = location.hash.match(/^#brochures(?:&emp=(\d{6}|ADMIN\d{0,2}))?$/);
             if (!m) return null;
             history.replaceState(null, '', location.pathname + location.search);
             const emp = m[1] || "";
