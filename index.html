@@ -659,6 +659,20 @@
             </section>
         );
 
+        // 타겟처 선택 사이트의 "브로셔 신청" 버튼: #brochures&emp=사번 → DM팀 · 그 사번으로 신청 화면을 바로 연다.
+        // 사번이 없으면 평소처럼 로그인부터. 사번이 주소창에 남지 않게 읽은 뒤 지운다.
+        const DEEP_LINK = (() => {
+            const m = location.hash.match(/^#brochures(?:&emp=(\d{6}))?$/);
+            if (!m) return null;
+            history.replaceState(null, '', location.pathname + location.search);
+            const emp = m[1] || "";
+            if (emp) {
+                ['mr_div_id', 'mr_app_id'].forEach(k => sessionStorage.removeItem(k));
+                sessionStorage.setItem('mr_emp_id', emp);
+            }
+            return { emp };
+        })();
+
         const App = () => {
             const [user, setUser] = useState(null);
             
@@ -666,7 +680,7 @@
             const [empId, setEmpId] = useState(sessionStorage.getItem('mr_emp_id') || "");
             const [isLoggedIn, setIsLoggedIn] = useState(!!sessionStorage.getItem('mr_emp_id'));
             
-            const [activeTab, setActiveTab] = useState("home"); 
+            const [activeTab, setActiveTab] = useState(DEEP_LINK ? "brochures" : "home");
             const [searchQuery, setSearchQuery] = useState("");
             const [selectedCategory, setSelectedCategory] = useState("전체");
             const [isAdminMode, setIsAdminMode] = useState(false);
@@ -1439,6 +1453,23 @@
                 sessionStorage.setItem('mr_div_id', d.id);
                 sessionStorage.setItem('mr_app_id', d.dataAppId);
             };
+
+            // 바로가기로 들어오면 DM팀을 한 번만 자동 선택 ("변경"을 누르면 다시 고를 수 있음)
+            const deepLinkRef = useRef(!!DEEP_LINK);
+            useEffect(() => {
+                if (!deepLinkRef.current || !brandReady) return;
+                deepLinkRef.current = false;
+                const dm = brand.divisions.find(d => d.dataAppId === DEFAULT_APP_ID);
+                if (dm) selectDivision(dm);
+            }, [brandReady, brand.divisions]);
+
+            // 바로가기 접속도 로그에 사번으로 남긴다 (한 번만)
+            const deepLogRef = useRef(!!(DEEP_LINK && DEEP_LINK.emp));
+            useEffect(() => {
+                if (!deepLogRef.current || !user) return;
+                deepLogRef.current = false;
+                logAction("접속", "타겟처 선택 사이트에서 브로슈어 신청");
+            }, [user]);
 
             const clearDivision = () => {
                 setDivisionId("");
