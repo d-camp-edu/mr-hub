@@ -34,11 +34,25 @@ const dataOf = (appId) => db.collection("artifacts").doc(appId).collection("publ
 mkdirSync("screenshots", { recursive: true });
 
 async function login(page, team) {
-    await page.goto(`${SITE}/member/login.php`);
-    await page.fill("#member_id", process.env[team.idVar]);
-    await page.fill("#member_password", process.env[team.pwVar]);
-    await Promise.all([page.waitForLoadState("networkidle"), page.click("#frm input[type=image]")]);
-    if (page.url().includes("login.php")) throw new Error(`[${team.id}] 로그인 실패 — ${team.idVar}/${team.pwVar} 확인`);
+    // 로그인 뒤 메인 화면이 계속 무언가를 불러와 networkidle이 30초 안에 안 오는 날이 있다 (2026-12-29 TimeoutError).
+    // 그래서 로그인 화면을 벗어났는지만 확인하고, 시간 초과면 한 번 더 시도한다
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            await page.goto(`${SITE}/member/login.php`, { timeout: 60000 });
+            await page.fill("#member_id", process.env[team.idVar]);
+            await page.fill("#member_password", process.env[team.pwVar]);
+            await Promise.all([
+                page.waitForURL((u) => !u.href.includes("login.php"), { timeout: 60000 }),
+                page.click("#frm input[type=image]"),
+            ]);
+            await page.waitForLoadState("domcontentloaded");
+            return;
+        } catch (e) {
+            const msg = String(e.message).split("\n")[0];
+            if (attempt === 2) throw new Error(`[${team.id}] 로그인 실패 — ${team.idVar}/${team.pwVar} 확인 또는 사이트 응답 지연 (${msg})`);
+            console.log(`[${team.id}] 로그인 대기 시간 초과, 다시 시도: ${msg}`);
+        }
+    }
 }
 
 // 계정마다 쿠키가 섞이지 않게 새 컨텍스트에서 연다
