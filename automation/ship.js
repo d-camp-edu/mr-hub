@@ -34,18 +34,19 @@ const dataOf = (appId) => db.collection("artifacts").doc(appId).collection("publ
 mkdirSync("screenshots", { recursive: true });
 
 async function login(page, team) {
-    // 로그인 뒤 메인 화면이 계속 무언가를 불러와 networkidle이 30초 안에 안 오는 날이 있다 (2026-12-29 TimeoutError).
-    // 그래서 로그인 화면을 벗어났는지만 확인하고, 시간 초과면 한 번 더 시도한다
+    // 사이트 페이지가 끝까지(load·networkidle) 안 뜨는 날이 있다 (2026-12-29 TimeoutError 2회).
+    // 그래서 화면 뼈대(domcontentloaded)·주소 이동(commit)까지만 기다리고, 시간 초과면 한 번 더 시도한다
     for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-            await page.goto(`${SITE}/member/login.php`, { timeout: 60000 });
+            await page.goto(`${SITE}/member/login.php`, { waitUntil: "domcontentloaded", timeout: 60000 });
+            if (!page.url().includes("login.php")) return; // 앞 시도에서 이미 로그인됨
             await page.fill("#member_id", process.env[team.idVar]);
             await page.fill("#member_password", process.env[team.pwVar]);
             await Promise.all([
-                page.waitForURL((u) => !u.href.includes("login.php"), { timeout: 60000 }),
+                page.waitForURL((u) => !u.href.includes("login.php"), { waitUntil: "commit", timeout: 60000 }),
                 page.click("#frm input[type=image]"),
             ]);
-            await page.waitForLoadState("domcontentloaded");
+            await page.waitForLoadState("domcontentloaded").catch(() => {});
             return;
         } catch (e) {
             const msg = String(e.message).split("\n")[0];
@@ -95,7 +96,7 @@ function findItem(page, itemName) {
 // 물품신청 화면에서 1건 입력. submit이 false면 정보등록 직전까지만 확인한다.
 // 사이트가 순서를 강제한다: 배송방법 → 출고물품 → 주소록 → 수취인 덮어쓰기 → 정보등록
 async function sendParcel(page, req, itemName, { submit }) {
-    await page.goto(`${SITE}/main/index.php`);
+    await page.goto(`${SITE}/main/index.php`, { waitUntil: "domcontentloaded", timeout: 60000 });
     // 메인의 공지 팝업(.popup_drag)이 버튼 클릭을 가리므로 치운다
     await page.addStyleTag({ content: ".popup_drag { display: none !important; }" });
     await page.evaluate(() => window.get_page("/distribution/goods_ask_write.php"));
